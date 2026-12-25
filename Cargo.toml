@@ -1,0 +1,16 @@
+[package]
+name = "perceptual-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.90"
+description = "Borrowed RGB8 frames, image resampling, bit packing, transforms and optional text normalization for perceptual hashes in Rust."
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/3esmit/perceptual-core"
+
+[features]
+text = ["dep:caseless", "dep:unicode-general-category", "dep:unicode-normalization"]
+
+[dependencies]
+caseless = { version = "0.2", optional = true }
+unicode-general-category = { version = "1", optional = true }
+unicode-normalization = { version = "0.1", optional = true }
