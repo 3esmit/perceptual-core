@@ -4,7 +4,12 @@ Version 0.1.1
 
 Borrowed RGB8 frames, image resampling, bit packing, transforms and optional text normalization for perceptual hashes in Rust.
 
-[**Benchmark results**](#performance) · **1.18× to 12.30× speedup** over the reference across 8 inputs. Rust used **15.51% to 91.87% less time** per call. All 8 outputs matched.
+| API | Reference | Median time saved | Speedup range | Rust faster | Exact matches |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `gray_lanczos → 32×32` | Pillow 13.0.0 | **65.06%** | 1.39×–3.09× | 4/4 | 4/4 |
+| `with_words + join` | Python 3.14 | **70.04%** | 1.18×–12.30× | 4/4 | 4/4 |
+
+Each case counts equally in the median. [See per-input timings and resource use](#performance).
 
 ## Usage
 
@@ -32,7 +37,7 @@ Text preparation uses Unicode 16.0 for NFKC, case folding and word categories, m
 
 ## Performance
 
-Times are medians per call. **Time vs. reference** shows the percentage of time saved or added. **Speedup** is reference time divided by Rust time. Values above 1× favor Rust.
+Times are medians per call. Time saved is the difference between the reference and Rust times divided by the reference time. Speedup is the reference time divided by the Rust time. Values above 1× favor Rust.
 
 ### `gray_lanczos → 32×32` vs. Pillow 13.0.0
 
