@@ -1,13 +1,17 @@
 # perceptual-core
 
+Version 0.1.1
+
 Borrowed RGB8 frames, image resampling, bit packing, transforms and optional text normalization for perceptual hashes in Rust.
+
+[**Benchmark results**](#performance) · **1.18× to 12.30× speedup** over the reference across 8 inputs. Rust used **15.51% to 91.87% less time** per call. All 8 outputs matched.
 
 ## Usage
 
-The text feature enables Unicode 16 normalization and word splitting. To select the exact 0.1.1 revision used by MinHash and SimHash, run the following command.
+Enable the optional `text` feature for Unicode 16 normalization and word splitting.
 
 ```sh
-cargo add --git https://github.com/3esmit/perceptual-core.git --rev af263ec2d75f7cc13195be66c73bb2b6fdaedf9e --features text perceptual-core
+cargo add --git https://github.com/3esmit/perceptual-core.git --branch release/0.1 --features text perceptual-core
 ```
 
 ```rust
@@ -24,40 +28,41 @@ The optional `text` feature adds Unicode normalization and word segmentation for
 
 Image filters distinguish Pillow and OpenCV rounding and resampling. Keep the same filter when comparing existing signatures.
 
-Text preparation uses Unicode 16.0 for NFKC, case folding and word categories, matching Python 3.14. Changing Unicode versions may change word boundaries and previously stored fingerprints.
+Text preparation uses Unicode 16.0 for NFKC, case folding and word categories, matching Python 3.14. Use the same Unicode tables for indexing and lookup to keep word boundaries consistent.
 
-## Implementation notes
+## Performance
 
-For small Lanczos outputs, each thread caches up to four weight tables keyed by the source and target lengths. Rounding still happens between the horizontal and vertical passes.
+Times are medians per call. **Time vs. reference** shows the percentage of time saved or added. **Speedup** is reference time divided by Rust time. Values above 1× favor Rust.
 
-Text preparation preserves the Unicode 16 order of operations. It applies NFKC to the full input, performs default case folding and then splits on characters other than letters, numbers and underscores. The callback receives borrowed slices in order, including duplicates, and runs only when there are at least three words.
+### `gray_lanczos → 32×32` vs. Pillow 13.0.0
 
-ASCII is already in NFKC. The helper borrows lowercase ASCII directly and allocates a lowercase copy only when it finds an uppercase letter. For other input, the Unicode quick check skips normalization only on a definite `Yes`. Both `No` and `Maybe` run full NFKC before folding, so a combining mark can still compose with an ASCII letter. ASCII letters and digits use direct checks. Other characters retain the pinned Unicode case-folding and category tables.
+| Input | Time vs. reference | Speedup | Rust (µs) | Reference (µs) |
+| --- | ---: | ---: | ---: | ---: |
+| 64×64 noise | **28.13% less** | 1.39× | 42.557 | 59.21 |
+| 512×512 noise | **65.15% less** | 2.87× | 1,784.117 | 5,120.015 |
+| 640×480 noise | **67.59% less** | 3.09× | 1,972.32 | 6,085.393 |
+| 1024×1024 noise | **64.97% less** | 2.85× | 6,959.256 | 19,866.897 |
 
-**Compatibility.** The v6 and v7 builds matched the references on 105,494 text cases per API, including 99,825 cases built by placing the five columns of the Unicode 16 normalization test file in a word context. Checks covered the complete word sequence, all 128 MinHash values, all 64 SimHash bits and the absence of a result for short inputs. A separate sweep exercised every Unicode scalar in four contexts for word preparation, with 4,448,256 checks per version.
+### `with_words + join` vs. Python 3.14
 
-## Performance and resource use
+| Input | Time vs. reference | Speedup | Rust (µs) | Reference (µs) |
+| --- | ---: | ---: | ---: | ---: |
+| ASCII 305 B | **69.30% less** | 3.26× | 2.592 | 8.442 |
+| Latin 6272 B | **70.78% less** | 3.42× | 98.849 | 338.241 |
+| Unicode 7920 B | **15.51% less** | 1.18× | 270.605 | 320.268 |
+| Long 34788 B | **91.87% less** | 12.30× | 255.245 | 3,139.698 |
 
-The v7 run checked all 8 cases below against freshly executed references and the v6 outputs. The v6 column gives the earlier Rust median for the same input. The two runs were independent, so changes between releases also reflect machine load.
+<details>
+<summary>gray_lanczos → 32×32 — latency, throughput, CPU, memory, allocations and I/O</summary>
 
-Tests used Rust 1.90.0 in release mode on Linux x86-64 with an Intel Xeon Platinum 8370C. Each process ran on one logical CPU. Different cases could run concurrently. Times are per call. The image comparison includes all 1,024 grayscale bytes. The text comparison covers the complete sequence of words joined by spaces. Text sizes count UTF-8 bytes before normalization.
+Each row uses 51 warm Rust calls and 25 reference calls. CPU is mean process time per call. Peak RSS includes the input, libraries and runtime. PSS counts a proportional share of resident pages. VM includes virtual reservations.
 
-The v7 benchmark loaded the pinned 0.1.1 Git revision directly. Both releases used identical Rust source for text processing.
-
-The reference applies NFKC, default case folding and Unicode word extraction in Python 3.14. Both implementations join matches with a single ASCII space. The Lanczos workload uses RGB noise generated with NumPy 2.3.5 and a fresh `default_rng(51979)` per size.
-
-CPU is mean process time per call. Peak RSS includes the input, libraries and runtime. PSS counts a proportional share of resident pages. VM includes virtual reservations. Rust used one thread.
-
-### `gray_lanczos → 32×32` and Pillow 13.0.0
-
-All 4 outputs matched. Rust had a lower median in 4 of 4 cases. Each row uses 51 warm Rust calls and 25 reference calls. A ratio above 1 favors Rust.
-
-| Input | v6 µs | v7 µs | v7 p95 µs | Ref µs | Ref p95 µs | Ref / Rust | Calls/s |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 64×64 noise | 20.35 | 42.56 | 55.49 | 59.21 | 1527.8 | 1.391× | 23,498 |
-| 512×512 noise | 734.2 | 1784.1 | 3624.0 | 5120.0 | 11,197 | 2.870× | 560.5 |
-| 640×480 noise | 836.4 | 1972.3 | 2326.8 | 6085.4 | 24,282 | 3.085× | 507.0 |
-| 1024×1024 noise | 2869.6 | 6959.3 | 9421.6 | 19,867 | 65,360 | 2.855× | 143.7 |
+| Input | Rust p95 µs | Ref p95 µs | Rust calls/s |
+| --- | ---: | ---: | ---: |
+| 64×64 noise | 55.49 | 1527.8 | 23,498 |
+| 512×512 noise | 3624.0 | 11,197 | 560.5 |
+| 640×480 noise | 2326.8 | 24,282 | 507.0 |
+| 1024×1024 noise | 9421.6 | 65,360 | 143.7 |
 
 | Input | CPU µs | Ref CPU µs | Peak RSS MiB | Ref RSS MiB | End PSS MiB | Peak VM MiB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -65,9 +70,6 @@ All 4 outputs matched. Rust had a lower median in 4 of 4 cases. Each row uses 51
 | 512×512 noise | 1837.2 | 5235.7 | 2.82 | 15.23 | 2.08 | 8.50 |
 | 640×480 noise | 2072.8 | 6366.1 | 3.13 | 15.44 | 2.38 | 8.55 |
 | 1024×1024 noise | 8008.6 | 19,854 | 5.87 | 20.00 | 5.12 | 12.24 |
-
-<details>
-<summary>Rust allocations, throughput and operating system counters</summary>
 
 Each heap column is in bytes. The allocation counts separate new allocations and reallocations. Growth sums requests plus positive resize increments. Output is live heap held by the returned value.
 
@@ -107,16 +109,17 @@ Disk traffic, block I/O operations and scheduling counters below cover the full 
 
 </details>
 
-### `with_words + join` and Python 3.14
+<details>
+<summary>with_words + join — latency, throughput, CPU, memory, allocations and I/O</summary>
 
-All 4 outputs matched. Rust had a lower median in 4 of 4 cases. Each row uses 51 warm Rust calls and 25 reference calls. A ratio above 1 favors Rust.
+Each row uses 51 warm Rust calls and 25 reference calls. CPU is mean process time per call. Peak RSS includes the input, libraries and runtime. PSS counts a proportional share of resident pages. VM includes virtual reservations.
 
-| Input | v6 µs | v7 µs | v7 p95 µs | Ref µs | Ref p95 µs | Ref / Rust | Calls/s |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| ASCII 305 B | 1.16 | 2.59 | 2.65 | 8.44 | 16.14 | 3.257× | 385,802 |
-| Latin 6272 B | 49.38 | 98.85 | 382.2 | 338.2 | 1047.6 | 3.422× | 10,116 |
-| Unicode 7920 B | 135.6 | 270.6 | 659.3 | 320.3 | 1786.5 | 1.184× | 3695.4 |
-| Long 34788 B | 122.5 | 255.2 | 423.2 | 3139.7 | 6063.4 | 12.301× | 3917.8 |
+| Input | Rust p95 µs | Ref p95 µs | Rust calls/s |
+| --- | ---: | ---: | ---: |
+| ASCII 305 B | 2.65 | 16.14 | 385,802 |
+| Latin 6272 B | 382.2 | 1047.6 | 10,116 |
+| Unicode 7920 B | 659.3 | 1786.5 | 3695.4 |
+| Long 34788 B | 423.2 | 6063.4 | 3917.8 |
 
 | Input | CPU µs | Ref CPU µs | Peak RSS MiB | Ref RSS MiB | End PSS MiB | Peak VM MiB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -124,9 +127,6 @@ All 4 outputs matched. Rust had a lower median in 4 of 4 cases. Each row uses 51
 | Latin 6272 B | 132.9 | 409.5 | 2.05 | 17.73 | 1.33 | 7.20 |
 | Unicode 7920 B | 331.7 | 611.8 | 2.05 | 17.98 | 1.33 | 7.20 |
 | Long 34788 B | 278.9 | 3046.4 | 2.15 | 17.84 | 1.42 | 7.46 |
-
-<details>
-<summary>Rust allocations, throughput and operating system counters</summary>
 
 Each heap column is in bytes. The allocation counts separate new allocations and reallocations. Growth sums requests plus positive resize increments. Output is live heap held by the returned value.
 
@@ -169,25 +169,27 @@ Disk traffic, block I/O operations and scheduling counters below cover the full 
 <details>
 <summary>Measurement method</summary>
 
-The Rust timer covers the public call on in-memory input after five warm-ups. It excludes startup, input loading, result checks and destruction. First call reports one cold measurement. A separate CPU batch includes result destruction. Calls/s is the reciprocal of the median. The p95 column uses nearest rank.
+Tests used Rust 1.90.0 in release mode on Linux x86-64 with an Intel Xeon Platinum 8370C. Each process used one logical CPU. Different inputs could run concurrently.
 
-A separate Rust executable records live heap bytes above the pre-call baseline. The input, stack space and allocator overhead are excluded. All 11 warm allocation checks agreed. Exact agreement applies to the cases and reference versions shown.
+The image comparison includes all 1,024 grayscale bytes. The text comparison covers the complete sequence of words joined by spaces. Text sizes count UTF-8 bytes before normalization.
 
-</details>
+The Python reference applies NFKC, case folding and word extraction. Both implementations join matches with a single ASCII space. Lanczos uses RGB noise generated with NumPy 2.3.5 and a fresh default_rng(51979) per size.
 
-<details>
-<summary>Earlier optimization study · v5 and v6</summary>
+The Rust timer covers the public call on in-memory input after five warm-ups. It excludes startup, input loading, result checks and destruction. The CPU batch includes result destruction. Calls/s is the reciprocal of the median. The p95 column uses nearest rank.
 
-The core comparison measures word preparation only. The earlier study compared v5 and v6 using 36 batches of 13 calls per implementation and input. These medians are in µs. Wins count batches with a lower median than the preceding Rust implementation.
-
-| Input | Prior Rust µs | Optimized Rust µs | Reference µs | Time saved vs prior | Reference / optimized | Wins vs prior |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| ASCII 305 B | 9.832 | 1.105 | 8.063 | 88.8% | 7.30× | 36/36 |
-| Latin 6272 B | 197.4 | 48.85 | 213.9 | 75.3% | 4.38× | 36/36 |
-| Unicode 7920 B | 191.9 | 136.1 | 335.7 | 29.1% | 2.47× | 35/36 |
-| Long 34788 B | 1,274.8 | 115.3 | 1,052.7 | 91.0% | 9.13× | 36/36 |
+A separate Rust executable measures live heap bytes above the pre-call baseline. Input, stack space and allocator overhead are excluded. All 11 warm allocation checks agreed. Exact agreement applies to the inputs and reference profiles shown.
 
 </details>
+
+## Implementation notes
+
+For small Lanczos outputs, each thread caches up to four weight tables keyed by the source and target lengths. Rounding happens between the horizontal and vertical passes.
+
+Text preparation preserves the Unicode 16 order of operations. It applies NFKC to the full input, performs default case folding and then splits on characters other than letters, numbers and underscores. The callback receives borrowed slices in order, including duplicates, and runs only when there are at least three words.
+
+ASCII is already in NFKC. The helper borrows lowercase ASCII directly and allocates a lowercase copy only when it finds an uppercase letter. For other input, the Unicode quick check skips normalization only on a definite `Yes`. Both `No` and `Maybe` run full NFKC before folding, so a combining mark can still compose with an ASCII letter. ASCII letters and digits use direct checks. Other characters retain the Unicode 16 case-folding and category tables.
+
+**Compatibility.** The suite checks the full word sequence and the absence of a result for short inputs. All 105,494 cases match the reference. They include 99,825 sequences from the five columns of the Unicode 16 normalization suite, each embedded in a word context. A separate check covers every Unicode scalar in four contexts for a total of 4,448,256 word preparation checks.
 
 ## Development
 
@@ -199,4 +201,4 @@ Run `cargo test --all-features` with Rust 1.90 or later.
 
 ## Origin and license
 
-Original Rust implementation at revision `cf2593cf24a7f5633393ce2afda87690086749eb`. See [AGPL-3.0-or-later](https://github.com/3esmit/perceptual-core/blob/995938f8dbbf4dccb1b945a9b8704f1573a644f1/LICENSE).
+This Rust implementation is licensed under [AGPL-3.0-or-later](https://github.com/3esmit/perceptual-core/blob/main/LICENSE).
